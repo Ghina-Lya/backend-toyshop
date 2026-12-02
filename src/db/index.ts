@@ -4,10 +4,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const pool = mysql.createPool({
-  port: Number(process.env.DB_PORT) || 3306,
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || 'ghinaroot',
-  database: process.env.DB_NAME || 'db_toko_mainan',
+  host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT) || 10693,
+  user: process.env.DB_USER || 'avnadmin',
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME || 'defaultdb',
   ssl: { rejectUnauthorized: false },
   waitForConnections: true,
   connectionLimit: 10,
