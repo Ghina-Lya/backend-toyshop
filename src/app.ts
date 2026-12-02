@@ -1,0 +1,33 @@
+import dotenv from 'dotenv';
+dotenv.config();   // ← HARUS PALING ATAS
+
+import express from 'express';
+import cors from 'cors';
+
+import authRoutes from './routes/auth';
+import categoryRoutes from './routes/categories';
+import productRoutes from './routes/products';
+import orderRoutes from './routes/orders';
+import uploadRoutes from './routes/upload';
+
+const app = express();
+const PORT = Number(process.env.PORT) || 4001;
+
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/upload', uploadRoutes);
+
+app.get('/', (req, res) => {
+  res.json({ message: 'Toy Shop Backend API is running!' });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server di port ${PORT}`);
+});
