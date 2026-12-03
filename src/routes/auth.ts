@@ -73,8 +73,10 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
       },
     });
   } catch (error: any) {
-    console.error('Register Error:', error);
-    res.status(500).json({ message: error?.message || 'Server error saat register' });
+    console.error('Error Register:', error);
+    res.status(500).json({ 
+      message: error?.message || 'Server error saat register' 
+    });
   }
 });
 
