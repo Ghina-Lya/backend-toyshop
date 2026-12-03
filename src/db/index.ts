@@ -10,8 +10,7 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'defaultdb',
   ssl: { rejectUnauthorized: false },
-  waitForConnections: true,
-  connectionLimit: 2,
+  waitForConnections: true,// Batasi untuk serverless
   queueLimit: 0,
   connectTimeout: 20000,
 });
