@@ -4,25 +4,38 @@ import jwt from 'jsonwebtoken';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import multer from 'multer';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import cloudinary from '../config/cloudinary';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
 
-const storage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: 'toko_mainan/profil',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-  } as any,
+export const uploadToCloudinary = (fileBuffer: Buffer, folderName: string): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder: folderName,
+        resource_type: 'image',
+        transformation: [{ width: 800, crop: 'limit', quality: 'auto' }],
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        if (!result) return reject(new Error('Gagal mendapatkan URL dari Cloudinary'));
+        resolve(result.secure_url);
+      }
+    );
+    uploadStream.end(fileBuffer);
+  });
+};
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 }, 
 });
-const upload = multer({ storage });
 
 router.post('/register', upload.single('foto_profil'), async (req: Request, res: Response) => {
   try {
     const { nama, email, password } = req.body;
-    const foto_profil = req.file ? (req.file as any).path : null;
+    let foto_profil: string | null = null;
 
     if (!nama || !email || !password) {
       return res.status(400).json({ message: 'Nama, email, dan password wajib diisi' });
@@ -34,6 +47,10 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
     const [existing]: any = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
     if (existing.length > 0) {
       return res.status(400).json({ message: 'Email sudah terdaftar' });
+    }
+
+    if (req.file) {
+      foto_profil = await uploadToCloudinary(req.file.buffer, 'toko_mainan/profil');
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -55,9 +72,9 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
         foto_profil,
       },
     });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+  } catch (error: any) {
+    console.error('Register Error:', error);
+    res.status(500).json({ message: error?.message || 'Server error saat register' });
   }
 });
 
@@ -98,9 +115,9 @@ router.post('/login', async (req: Request, res: Response) => {
         foto_profil: user.foto_profil,
       },
     });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+  } catch (error: any) {
+    console.error('Login Error:', error);
+    res.status(500).json({ message: error?.message || 'Server error saat login' });
   }
 });
 
@@ -131,7 +148,11 @@ router.put('/profile', authMiddleware, upload.single('foto_profil'), async (req:
 
     const old = rows[0];
     const newNama = nama || old.nama;
-    const newFoto = req.file ? (req.file as any).path : old.foto_profil;
+    let newFoto = old.foto_profil;
+
+    if (req.file) {
+      newFoto = await uploadToCloudinary(req.file.buffer, 'toko_mainan/profil');
+    }
 
     await pool.query('UPDATE users SET nama = ?, foto_profil = ? WHERE id = ?', [
       newNama,
@@ -149,9 +170,9 @@ router.put('/profile', authMiddleware, upload.single('foto_profil'), async (req:
         foto_profil: newFoto,
       },
     });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Gagal update profil' });
+  } catch (error: any) {
+    console.error('Update Profile Error:', error);
+    res.status(500).json({ message: error?.message || 'Gagal update profil' });
   }
 });
 
