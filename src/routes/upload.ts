@@ -21,7 +21,7 @@ router.post(
   '/',
   authMiddleware,
   adminMiddleware,
-  upload.single('gambar'),
+  upload.single('picure'),
   async (req: AuthRequest, res: Response) => {
     try {
       if (!req.file) {
