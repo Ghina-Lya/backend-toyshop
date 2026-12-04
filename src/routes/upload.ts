@@ -1,40 +1,43 @@
 import { Router, Response } from 'express';
 import multer from 'multer';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
-import cloudinary from '../config/cloudinary';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
+import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 
 const router = Router();
 
-const storage = new CloudinaryStorage({
-  cloudinary: cloudinary,
-  params: {
-    folder: 'toko_mainan',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-  } as any,
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
 });
-
-const upload = multer({ storage });
 
 router.post(
   '/',
   authMiddleware,
   adminMiddleware,
-  upload.single('picure'),
+  upload.single('gambar'),
   async (req: AuthRequest, res: Response) => {
     try {
       if (!req.file) {
-        return res.status(400).json({ message: 'File gambar tidak ditemukan' });
+        return res
+          .status(400)
+          .json({ message: 'File gambar tidak ditemukan' });
       }
+
+      const url = await uploadToCloudinary(
+        req.file.buffer,
+        'toko_mainan'
+      );
 
       res.json({
         message: 'Upload berhasil',
-        url: req.file.path,
+        url,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      res.status(500).json({ message: 'Gagal upload gambar' });
+      res
+        .status(500)
+        .json({ message: error?.message || 'Gagal upload gambar' });
     }
   }
 );

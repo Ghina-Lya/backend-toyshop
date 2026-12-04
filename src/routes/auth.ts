@@ -1,130 +1,210 @@
-import { Router, Response } from 'express';
+import { Router, Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
-import { adminMiddleware } from '../middlewares/adminMiddleware';
-import multer from 'multer';
-import { uploadToCloudinary } from './auth';
+import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 
 const router = Router();
+const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 4 * 1024 * 1024 },
 });
 
-router.get('/', async (req, res: Response) => {
-  try {
-    const { category_id } = req.query;
-    let query = 'SELECT * FROM products';
-    const params: any[] = [];
-    if (category_id) {
-      query += ' WHERE category_id = ?';
-      params.push(category_id);
-    }
-    query += ' ORDER BY id DESC';
-    const [rows] = await pool.query(query, params);
-    res.json(rows);
-  } catch (error: any) {
-    console.error(error);
-    res.status(500).json({ message: error?.message || 'Server error' });
-  }
-});
-
-router.get('/:id', async (req, res: Response) => {
-  try {
-    const [rows]: any = await pool.query('SELECT * FROM products WHERE id = ?', [req.params.id]);
-    if (rows.length === 0) return res.status(404).json({ message: 'Produk tidak ditemukan' });
-    res.json(rows[0]);
-  } catch (error: any) {
-    res.status(500).json({ message: error?.message || 'Server error' });
-  }
-});
-
+// REGISTER
 router.post(
-  '/',
-  authMiddleware,
-  adminMiddleware,
-  upload.single('gambar'),
-  async (req: AuthRequest, res: Response) => {
+  '/register',
+  upload.single('foto_profil'),
+  async (req: Request, res: Response) => {
     try {
-      const { nama, deskripsi, harga, stok, category_id } = req.body;
-      if (!nama || !harga || !category_id) {
-        return res.status(400).json({ message: 'Nama, harga, dan kategori wajib diisi' });
+      const { nama, email, password } = req.body;
+
+      if (!nama || !email || !password) {
+        return res
+          .status(400)
+          .json({ message: 'Nama, email, dan password wajib diisi' });
+      }
+      if (String(password).length < 6) {
+        return res
+          .status(400)
+          .json({ message: 'Password minimal 6 karakter' });
       }
 
-      let gambar: string | null = null;
+      const [existing]: any = await pool.query(
+        'SELECT id FROM users WHERE email = ?',
+        [email]
+      );
+      if (existing.length > 0) {
+        return res.status(400).json({ message: 'Email sudah terdaftar' });
+      }
+
+      let foto_profil: string | null = null;
       if (req.file) {
-        gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+        foto_profil = await uploadToCloudinary(
+          req.file.buffer,
+          'toko_mainan/profil'
+        );
       }
 
+      const hashedPassword = await bcrypt.hash(password, 10);
       const [result]: any = await pool.query(
-        'INSERT INTO products (nama, deskripsi, harga, stok, category_id, gambar) VALUES (?, ?, ?, ?, ?, ?)',
-        [nama, deskripsi || null, Number(harga), Number(stok) || 0, Number(category_id), gambar]
+        'INSERT INTO users (nama, email, password, role, foto_profil) VALUES (?, ?, ?, ?, ?)',
+        [nama, email, hashedPassword, 'customer', foto_profil]
+      );
+
+      const token = jwt.sign(
+        { id: result.insertId, role: 'customer' },
+        JWT_SECRET,
+        { expiresIn: '7d' }
       );
 
       res.status(201).json({
-        message: 'Produk berhasil ditambah',
-        id: result.insertId,
-        gambar,
+        message: 'Registrasi berhasil',
+        token,
+        user: {
+          id: result.insertId,
+          nama,
+          email,
+          role: 'customer',
+          foto_profil,
+        },
       });
     } catch (error: any) {
-      console.error('Add Product Error:', error);
-      res.status(500).json({ message: error?.message || 'Gagal menambah produk' });
+      console.error('Register error:', error);
+      res
+        .status(500)
+        .json({ message: error?.message || 'Server error' });
     }
   }
 );
 
+// LOGIN
+router.post('/login', async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res
+        .status(400)
+        .json({ message: 'Email dan password wajib diisi' });
+    }
+
+    const [rows]: any = await pool.query(
+      'SELECT * FROM users WHERE email = ?',
+      [email]
+    );
+    if (rows.length === 0) {
+      return res
+        .status(401)
+        .json({ message: 'Email atau password salah' });
+    }
+
+    const user = rows[0];
+    let isMatch = false;
+    if (user.password && String(user.password).startsWith('$2')) {
+      isMatch = await bcrypt.compare(password, user.password);
+    } else {
+      isMatch = password === user.password;
+    }
+
+    if (!isMatch) {
+      return res
+        .status(401)
+        .json({ message: 'Email atau password salah' });
+    }
+
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.json({
+      message: 'Login berhasil',
+      token,
+      user: {
+        id: user.id,
+        nama: user.nama,
+        email: user.email,
+        role: user.role,
+        foto_profil: user.foto_profil,
+      },
+    });
+  } catch (error: any) {
+    console.error('Login error:', error);
+    res.status(500).json({ message: error?.message || 'Server error' });
+  }
+});
+
+// ME
+router.get('/me', authMiddleware, async (req: AuthRequest, res: Response) => {
+  try {
+    const [rows]: any = await pool.query(
+      'SELECT id, nama, email, role, foto_profil, created_at FROM users WHERE id = ?',
+      [req.user?.id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'User tidak ditemukan' });
+    }
+    res.json(rows[0]);
+  } catch {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// UPDATE PROFILE
 router.put(
-  '/:id',
+  '/profile',
   authMiddleware,
-  adminMiddleware,
-  upload.single('gambar'),
+  upload.single('foto_profil'),
   async (req: AuthRequest, res: Response) => {
     try {
-      const productId = req.params.id;
-      const { nama, deskripsi, harga, stok, category_id } = req.body;
+      const userId = req.user?.id;
+      const { nama } = req.body;
 
-      const [existing]: any = await pool.query('SELECT * FROM products WHERE id = ?', [productId]);
-      if (existing.length === 0) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan' });
+      const [rows]: any = await pool.query(
+        'SELECT * FROM users WHERE id = ?',
+        [userId]
+      );
+      if (rows.length === 0) {
+        return res.status(404).json({ message: 'User tidak ditemukan' });
       }
 
-      const old = existing[0];
-      let gambar = old.gambar;
+      const old = rows[0];
+      const newNama = nama || old.nama;
+      let newFoto = old.foto_profil;
+
       if (req.file) {
-        gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+        newFoto = await uploadToCloudinary(
+          req.file.buffer,
+          'toko_mainan/profil'
+        );
       }
 
       await pool.query(
-        'UPDATE products SET nama=?, deskripsi=?, harga=?, stok=?, category_id=?, gambar=? WHERE id=?',
-        [
-          nama ?? old.nama,
-          deskripsi ?? old.deskripsi,
-          harga != null ? Number(harga) : old.harga,
-          stok != null ? Number(stok) : old.stok,
-          category_id != null ? Number(category_id) : old.category_id,
-          gambar,
-          productId,
-        ]
+        'UPDATE users SET nama = ?, foto_profil = ? WHERE id = ?',
+        [newNama, newFoto, userId]
       );
 
-      res.json({ message: 'Produk berhasil diupdate', gambar });
+      res.json({
+        message: 'Profil berhasil diupdate',
+        user: {
+          id: userId,
+          nama: newNama,
+          email: old.email,
+          role: old.role,
+          foto_profil: newFoto,
+        },
+      });
     } catch (error: any) {
-      console.error('Update Product Error:', error);
-      res.status(500).json({ message: error?.message || 'Gagal update produk' });
+      console.error('Update profile error:', error);
+      res
+        .status(500)
+        .json({ message: error?.message || 'Gagal update profil' });
     }
   }
 );
-
-router.delete('/:id', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
-  try {
-    const [result]: any = await pool.query('DELETE FROM products WHERE id = ?', [req.params.id]);
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'Produk tidak ditemukan' });
-    }
-    res.json({ message: 'Produk berhasil dihapus' });
-  } catch (error: any) {
-    res.status(500).json({ message: error?.message || 'Gagal hapus produk' });
-  }
-});
 
 export default router;

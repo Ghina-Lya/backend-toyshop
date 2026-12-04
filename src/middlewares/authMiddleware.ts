@@ -8,7 +8,11 @@ export interface AuthRequest extends Request {
   };
 }
 
-export const authMiddleware = (req: AuthRequest, res: Response, next: NextFunction) => {
+export const authMiddleware = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -18,7 +22,6 @@ export const authMiddleware = (req: AuthRequest, res: Response, next: NextFuncti
 
     const token = authHeader.split(' ')[1];
     const secret = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
-
     const decoded = jwt.verify(token, secret) as { id: number; role: string };
 
     req.user = {
@@ -27,7 +30,7 @@ export const authMiddleware = (req: AuthRequest, res: Response, next: NextFuncti
     };
 
     next();
-  } catch (error) {
+  } catch {
     return res.status(401).json({ message: 'Token tidak valid' });
   }
 };

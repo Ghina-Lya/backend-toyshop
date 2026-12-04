@@ -11,7 +11,7 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME || 'db_toko_mainan',
   ssl: { rejectUnauthorized: false },
   waitForConnections: true,
-  connectionLimit: 2, 
+  connectionLimit: 2,
   queueLimit: 0,
   connectTimeout: 30000,
 });
