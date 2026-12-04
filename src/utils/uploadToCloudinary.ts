@@ -14,7 +14,7 @@ export const uploadToCloudinary = (
       (error, result) => {
         if (error) return reject(error);
         if (!result?.secure_url) {
-          return reject(new Error('Gagal mendapatkan URL dari Cloudinary'));
+          return reject(new Error('Failed to get image URL from Cloudinary'));
         }
         resolve(result.secure_url);
       }

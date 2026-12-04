@@ -1,23 +1,16 @@
 import { Router, Response } from 'express';
+import multer from 'multer';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
-import multer from 'multer';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
-import cloudinary from '../config/cloudinary';
+import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 
 const router = Router();
-
-const storage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: 'toko_mainan/produk',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-  } as any,
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024 },
 });
-const upload = multer({ storage });
 
-// GET semua / filter kategori
 router.get('/', async (req, res: Response) => {
   try {
     const { category_id } = req.query;
@@ -30,105 +23,92 @@ router.get('/', async (req, res: Response) => {
     query += ' ORDER BY id DESC';
     const [rows] = await pool.query(query, params);
     res.json(rows);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+  } catch (error: any) {
+    res.status(500).json({ message: error?.message || 'Server error' });
   }
 });
 
-// GET detail
 router.get('/:id', async (req, res: Response) => {
   try {
     const [rows]: any = await pool.query('SELECT * FROM products WHERE id = ?', [req.params.id]);
-    if (rows.length === 0) return res.status(404).json({ message: 'Produk tidak ditemukan' });
+    if (rows.length === 0) return res.status(404).json({ message: 'Product not found' });
     res.json(rows[0]);
-  } catch (error) {
-    res.status(500).json({ message: 'Server error' });
+  } catch (error: any) {
+    res.status(500).json({ message: error?.message || 'Server error' });
   }
 });
 
-// CREATE (admin) + gambar
-router.post(
-  '/',
-  authMiddleware,
-  adminMiddleware,
-  upload.single('gambar'),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const { nama, deskripsi, harga, stok, category_id } = req.body;
-      if (!nama || !harga || !category_id) {
-        return res.status(400).json({ message: 'Nama, harga, dan kategori wajib diisi' });
-      }
+router.post('/', authMiddleware, adminMiddleware, upload.single('gambar'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { nama, deskripsi, harga, stok, category_id } = req.body;
+    if (!nama || !harga || !category_id) {
+      return res.status(400).json({ message: 'Name, price, and category are required' });
+    }
+    const price = Number(harga);
+    if (!Number.isFinite(price) || price <= 0 || price > 999999999) {
+      return res.status(400).json({ message: 'Invalid price (max 999,999,999)' });
+    }
 
-      const gambar = req.file ? (req.file as any).path : null;
+    let gambar: string | null = null;
+    if (req.file) {
+      gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+    }
 
-      const [result]: any = await pool.query(
-        'INSERT INTO products (nama, deskripsi, harga, stok, category_id, gambar) VALUES (?, ?, ?, ?, ?, ?)',
-        [nama, deskripsi || null, Number(harga), Number(stok) || 0, Number(category_id), gambar]
-      );
+    const [result]: any = await pool.query(
+      'INSERT INTO products (nama, deskripsi, harga, stok, category_id, gambar) VALUES (?, ?, ?, ?, ?, ?)',
+      [nama, deskripsi || null, price, Number(stok) || 0, Number(category_id), gambar]
+    );
 
-      res.status(201).json({
-        message: 'Produk berhasil ditambah',
-        id: result.insertId,
+    res.status(201).json({ message: 'Product created successfully', id: result.insertId, gambar });
+  } catch (error: any) {
+    console.error('Add product error:', error);
+    res.status(500).json({ message: error?.message || 'Failed to create product' });
+  }
+});
+
+router.put('/:id', authMiddleware, adminMiddleware, upload.single('gambar'), async (req: AuthRequest, res: Response) => {
+  try {
+    const [existing]: any = await pool.query('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (existing.length === 0) return res.status(404).json({ message: 'Product not found' });
+
+    const old = existing[0];
+    const { nama, deskripsi, harga, stok, category_id } = req.body;
+    let gambar = old.gambar;
+    if (req.file) {
+      gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+    }
+
+    const price = harga != null ? Number(harga) : old.harga;
+    if (!Number.isFinite(Number(price)) || Number(price) <= 0 || Number(price) > 999999999) {
+      return res.status(400).json({ message: 'Invalid price (max 999,999,999)' });
+    }
+
+    await pool.query(
+      'UPDATE products SET nama=?, deskripsi=?, harga=?, stok=?, category_id=?, gambar=? WHERE id=?',
+      [
+        nama ?? old.nama,
+        deskripsi ?? old.deskripsi,
+        price,
+        stok != null ? Number(stok) : old.stok,
+        category_id != null ? Number(category_id) : old.category_id,
         gambar,
-      });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ message: 'Gagal menambah produk' });
-    }
+        req.params.id,
+      ]
+    );
+    res.json({ message: 'Product updated successfully', gambar });
+  } catch (error: any) {
+    console.error('Update product error:', error);
+    res.status(500).json({ message: error?.message || 'Failed to update product' });
   }
-);
+});
 
-// UPDATE (admin) + gambar opsional
-router.put(
-  '/:id',
-  authMiddleware,
-  adminMiddleware,
-  upload.single('gambar'),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const productId = req.params.id;
-      const { nama, deskripsi, harga, stok, category_id } = req.body;
-
-      const [existing]: any = await pool.query('SELECT * FROM products WHERE id = ?', [productId]);
-      if (existing.length === 0) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan' });
-      }
-
-      const old = existing[0];
-      const gambar = req.file ? (req.file as any).path : old.gambar;
-
-      await pool.query(
-        'UPDATE products SET nama=?, deskripsi=?, harga=?, stok=?, category_id=?, gambar=? WHERE id=?',
-        [
-          nama ?? old.nama,
-          deskripsi ?? old.deskripsi,
-          harga != null ? Number(harga) : old.harga,
-          stok != null ? Number(stok) : old.stok,
-          category_id != null ? Number(category_id) : old.category_id,
-          gambar,
-          productId,
-        ]
-      );
-
-      res.json({ message: 'Produk berhasil diupdate', gambar });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ message: 'Gagal update produk' });
-    }
-  }
-);
-
-// DELETE
 router.delete('/:id', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const [result]: any = await pool.query('DELETE FROM products WHERE id = ?', [req.params.id]);
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'Produk tidak ditemukan' });
-    }
-    res.json({ message: 'Produk berhasil dihapus' });
-  } catch (error) {
-    res.status(500).json({ message: 'Gagal hapus produk' });
+    if (result.affectedRows === 0) return res.status(404).json({ message: 'Product not found' });
+    res.json({ message: 'Product deleted successfully' });
+  } catch (error: any) {
+    res.status(500).json({ message: error?.message || 'Failed to delete product' });
   }
 });
 
