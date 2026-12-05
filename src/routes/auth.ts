@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import { uploadToCloudinary } from '../utils/uploadToCloudinary';
@@ -8,9 +9,25 @@ import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
 
-router.post('/register', async (req: Request, res: Response) => {
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024 },
+});
+
+async function resolvePhoto(req: Request): Promise<string | null> {
+  if (req.file?.buffer) {
+    return uploadToCloudinary(req.file.buffer, 'toko_mainan/profil');
+  }
+  const b64 = req.body?.foto_profil_base64;
+  if (b64 && String(b64).length > 20) {
+    return uploadToCloudinary(String(b64), 'toko_mainan/profil');
+  }
+  return null;
+}
+
+router.post('/register', upload.single('foto_profil'), async (req: Request, res: Response) => {
   try {
-    const { nama, email, password, foto_profil_base64 } = req.body;
+    const { nama, email, password } = req.body;
 
     if (!nama || !email || !password) {
       return res.status(400).json({ message: 'Name, email, and password are required' });
@@ -24,10 +41,15 @@ router.post('/register', async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Email is already registered' });
     }
 
-    let foto_profil: string | null = null;
-    if (foto_profil_base64 && String(foto_profil_base64).length > 20) {
-      foto_profil = await uploadToCloudinary(String(foto_profil_base64), 'toko_mainan/profil');
+    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+      if (req.file || req.body?.foto_profil_base64) {
+        return res.status(500).json({
+          message: 'Cloudinary env is missing on server. Set CLOUDINARY_CLOUD_NAME, API_KEY, API_SECRET on Vercel.',
+        });
+      }
     }
+
+    const foto_profil = await resolvePhoto(req);
 
     const hashed = await bcrypt.hash(password, 10);
     const [result]: any = await pool.query(
@@ -108,10 +130,10 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.put('/profile', authMiddleware, async (req: AuthRequest, res: Response) => {
+router.put('/profile', authMiddleware, upload.single('foto_profil'), async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
-    const { nama, foto_profil_base64 } = req.body;
+    const { nama } = req.body;
 
     const [rows]: any = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
     if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
@@ -120,8 +142,8 @@ router.put('/profile', authMiddleware, async (req: AuthRequest, res: Response) =
     const newNama = nama || old.nama;
     let newFoto = old.foto_profil;
 
-    if (foto_profil_base64 && String(foto_profil_base64).length > 20) {
-      newFoto = await uploadToCloudinary(String(foto_profil_base64), 'toko_mainan/profil');
+    if (req.file?.buffer || (req.body?.foto_profil_base64 && String(req.body.foto_profil_base64).length > 20)) {
+      newFoto = await resolvePhoto(req);
     }
 
     await pool.query('UPDATE users SET nama = ?, foto_profil = ? WHERE id = ?', [
