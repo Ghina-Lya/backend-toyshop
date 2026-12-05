@@ -1,16 +1,22 @@
 import cloudinary from '../config/cloudinary';
 
 export const uploadToCloudinary = async (
-  fileBuffer: Buffer,
+  input: Buffer | string,
   folderName: string
 ): Promise<string> => {
-  // Detect simple mime from magic bytes
-  let mime = 'image/jpeg';
-  if (fileBuffer[0] === 0x89 && fileBuffer[1] === 0x50) mime = 'image/png';
-  if (fileBuffer[0] === 0x47 && fileBuffer[1] === 0x49) mime = 'image/gif';
-  if (fileBuffer[0] === 0x52 && fileBuffer[1] === 0x49) mime = 'image/webp';
+  let dataUri: string;
 
-  const dataUri = `data:${mime};base64,${fileBuffer.toString('base64')}`;
+  if (typeof input === 'string') {
+    dataUri = input.startsWith('data:')
+      ? input
+      : `data:image/jpeg;base64,${input}`;
+  } else {
+    let mime = 'image/jpeg';
+    if (input[0] === 0x89 && input[1] === 0x50) mime = 'image/png';
+    if (input[0] === 0x47 && input[1] === 0x49) mime = 'image/gif';
+    if (input[0] === 0x52 && input[1] === 0x49) mime = 'image/webp';
+    dataUri = `data:${mime};base64,${input.toString('base64')}`;
+  }
 
   const result = await cloudinary.uploader.upload(dataUri, {
     folder: folderName,

@@ -15,22 +15,15 @@ export const authMiddleware = (
 ) => {
   try {
     const authHeader = req.headers.authorization;
-
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ message: 'Token tidak ditemukan' });
+      return res.status(401).json({ message: 'Token not found' });
     }
-
     const token = authHeader.split(' ')[1];
     const secret = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
     const decoded = jwt.verify(token, secret) as { id: number; role: string };
-
-    req.user = {
-      id: decoded.id,
-      role: decoded.role,
-    };
-
+    req.user = { id: decoded.id, role: decoded.role };
     next();
   } catch {
-    return res.status(401).json({ message: 'Token tidak valid' });
+    return res.status(401).json({ message: 'Invalid token' });
   }
 };

@@ -5,23 +5,21 @@ import { adminMiddleware } from '../middlewares/adminMiddleware';
 
 const router = Router();
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (_req: Request, res: Response) => {
   try {
     const [rows] = await pool.query('SELECT * FROM categories ORDER BY nama ASC');
     res.json(rows);
-  } catch (error) {
-    res.status(500).json({ message: 'Gagal mengambil kategori' });
+  } catch {
+    res.status(500).json({ message: 'Failed to get categories' });
   }
 });
 
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const [rows]: any = await pool.query('SELECT * FROM categories WHERE id = ?', [req.params.id]);
-    if (rows.length === 0) {
-      return res.status(404).json({ message: 'Kategori tidak ditemukan' });
-    }
+    if (rows.length === 0) return res.status(404).json({ message: 'Category not found' });
     res.json(rows[0]);
-  } catch (error) {
+  } catch {
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -29,18 +27,14 @@ router.get('/:id', async (req: Request, res: Response) => {
 router.post('/', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const { nama, deskripsi } = req.body;
-    if (!nama) {
-      return res.status(400).json({ message: 'Nama kategori wajib diisi' });
-    }
-
+    if (!nama) return res.status(400).json({ message: 'Category name is required' });
     const [result]: any = await pool.query(
       'INSERT INTO categories (nama, deskripsi) VALUES (?, ?)',
       [nama, deskripsi || null]
     );
-
-    res.status(201).json({ message: 'Kategori berhasil ditambahkan', id: result.insertId });
-  } catch (error) {
-    res.status(500).json({ message: 'Gagal menambah kategori' });
+    res.status(201).json({ message: 'Category created', id: result.insertId });
+  } catch {
+    res.status(500).json({ message: 'Failed to create category' });
   }
 });
 
@@ -52,18 +46,18 @@ router.put('/:id', authMiddleware, adminMiddleware, async (req: AuthRequest, res
       deskripsi,
       req.params.id,
     ]);
-    res.json({ message: 'Kategori berhasil diupdate' });
-  } catch (error) {
-    res.status(500).json({ message: 'Gagal update kategori' });
+    res.json({ message: 'Category updated' });
+  } catch {
+    res.status(500).json({ message: 'Failed to update category' });
   }
 });
 
 router.delete('/:id', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     await pool.query('DELETE FROM categories WHERE id = ?', [req.params.id]);
-    res.json({ message: 'Kategori berhasil dihapus' });
-  } catch (error) {
-    res.status(500).json({ message: 'Gagal hapus kategori' });
+    res.json({ message: 'Category deleted' });
+  } catch {
+    res.status(500).json({ message: 'Failed to delete category' });
   }
 });
 

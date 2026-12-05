@@ -1,21 +1,17 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import multer from 'multer';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_toy_shop_123';
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 3 * 1024 * 1024 }, // 3MB
-});
 
-router.post('/register', upload.single('foto_profil'), async (req: Request, res: Response) => {
+router.post('/register', async (req: Request, res: Response) => {
   try {
-    const { nama, email, password } = req.body;
+    const { nama, email, password, foto_profil_base64 } = req.body;
+
     if (!nama || !email || !password) {
       return res.status(400).json({ message: 'Name, email, and password are required' });
     }
@@ -29,8 +25,8 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
     }
 
     let foto_profil: string | null = null;
-    if (req.file) {
-      foto_profil = await uploadToCloudinary(req.file.buffer, 'toko_mainan/profil');
+    if (foto_profil_base64 && String(foto_profil_base64).length > 20) {
+      foto_profil = await uploadToCloudinary(String(foto_profil_base64), 'toko_mainan/profil');
     }
 
     const hashed = await bcrypt.hash(password, 10);
@@ -40,6 +36,7 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
     );
 
     const token = jwt.sign({ id: result.insertId, role: 'customer' }, JWT_SECRET, { expiresIn: '7d' });
+
     res.status(201).json({
       message: 'Registration successful',
       token,
@@ -53,7 +50,9 @@ router.post('/register', upload.single('foto_profil'), async (req: Request, res:
     });
   } catch (error: any) {
     console.error('Register error:', error);
-    res.status(500).json({ message: error?.message || 'Server error' });
+    res.status(500).json({
+      message: error?.message || error?.error?.message || 'Server error',
+    });
   }
 });
 
@@ -109,21 +108,28 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.put('/profile', authMiddleware, upload.single('foto_profil'), async (req: AuthRequest, res: Response) => {
+router.put('/profile', authMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
-    const { nama } = req.body;
+    const { nama, foto_profil_base64 } = req.body;
+
     const [rows]: any = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
     if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
 
     const old = rows[0];
     const newNama = nama || old.nama;
     let newFoto = old.foto_profil;
-    if (req.file) {
-      newFoto = await uploadToCloudinary(req.file.buffer, 'toko_mainan/profil');
+
+    if (foto_profil_base64 && String(foto_profil_base64).length > 20) {
+      newFoto = await uploadToCloudinary(String(foto_profil_base64), 'toko_mainan/profil');
     }
 
-    await pool.query('UPDATE users SET nama = ?, foto_profil = ? WHERE id = ?', [newNama, newFoto, userId]);
+    await pool.query('UPDATE users SET nama = ?, foto_profil = ? WHERE id = ?', [
+      newNama,
+      newFoto,
+      userId,
+    ]);
+
     res.json({
       message: 'Profile updated successfully',
       user: {
@@ -136,7 +142,9 @@ router.put('/profile', authMiddleware, upload.single('foto_profil'), async (req:
     });
   } catch (error: any) {
     console.error('Update profile error:', error);
-    res.status(500).json({ message: error?.message || 'Failed to update profile' });
+    res.status(500).json({
+      message: error?.message || error?.error?.message || 'Failed to update profile',
+    });
   }
 });
 

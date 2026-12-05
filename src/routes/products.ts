@@ -1,15 +1,10 @@
 import { Router, Response } from 'express';
-import multer from 'multer';
 import pool from '../db';
 import { authMiddleware, AuthRequest } from '../middlewares/authMiddleware';
 import { adminMiddleware } from '../middlewares/adminMiddleware';
 import { uploadToCloudinary } from '../utils/uploadToCloudinary';
 
 const router = Router();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 3 * 1024 * 1024 },
-});
 
 router.get('/', async (req, res: Response) => {
   try {
@@ -38,9 +33,9 @@ router.get('/:id', async (req, res: Response) => {
   }
 });
 
-router.post('/', authMiddleware, adminMiddleware, upload.single('gambar'), async (req: AuthRequest, res: Response) => {
+router.post('/', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
   try {
-    const { nama, deskripsi, harga, stok, category_id } = req.body;
+    const { nama, deskripsi, harga, stok, category_id, gambar_base64 } = req.body;
     if (!nama || !harga || !category_id) {
       return res.status(400).json({ message: 'Name, price, and category are required' });
     }
@@ -50,8 +45,8 @@ router.post('/', authMiddleware, adminMiddleware, upload.single('gambar'), async
     }
 
     let gambar: string | null = null;
-    if (req.file) {
-      gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+    if (gambar_base64 && String(gambar_base64).length > 20) {
+      gambar = await uploadToCloudinary(String(gambar_base64), 'toko_mainan/produk');
     }
 
     const [result]: any = await pool.query(
@@ -59,27 +54,34 @@ router.post('/', authMiddleware, adminMiddleware, upload.single('gambar'), async
       [nama, deskripsi || null, price, Number(stok) || 0, Number(category_id), gambar]
     );
 
-    res.status(201).json({ message: 'Product created successfully', id: result.insertId, gambar });
+    res.status(201).json({
+      message: 'Product created successfully',
+      id: result.insertId,
+      gambar,
+    });
   } catch (error: any) {
     console.error('Add product error:', error);
-    res.status(500).json({ message: error?.message || 'Failed to create product' });
+    res.status(500).json({
+      message: error?.message || error?.error?.message || 'Failed to create product',
+    });
   }
 });
 
-router.put('/:id', authMiddleware, adminMiddleware, upload.single('gambar'), async (req: AuthRequest, res: Response) => {
+router.put('/:id', authMiddleware, adminMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const [existing]: any = await pool.query('SELECT * FROM products WHERE id = ?', [req.params.id]);
     if (existing.length === 0) return res.status(404).json({ message: 'Product not found' });
 
     const old = existing[0];
-    const { nama, deskripsi, harga, stok, category_id } = req.body;
+    const { nama, deskripsi, harga, stok, category_id, gambar_base64 } = req.body;
+
     let gambar = old.gambar;
-    if (req.file) {
-      gambar = await uploadToCloudinary(req.file.buffer, 'toko_mainan/produk');
+    if (gambar_base64 && String(gambar_base64).length > 20) {
+      gambar = await uploadToCloudinary(String(gambar_base64), 'toko_mainan/produk');
     }
 
-    const price = harga != null ? Number(harga) : old.harga;
-    if (!Number.isFinite(Number(price)) || Number(price) <= 0 || Number(price) > 999999999) {
+    const price = harga != null ? Number(harga) : Number(old.harga);
+    if (!Number.isFinite(price) || price <= 0 || price > 999999999) {
       return res.status(400).json({ message: 'Invalid price (max 999,999,999)' });
     }
 
@@ -95,10 +97,13 @@ router.put('/:id', authMiddleware, adminMiddleware, upload.single('gambar'), asy
         req.params.id,
       ]
     );
+
     res.json({ message: 'Product updated successfully', gambar });
   } catch (error: any) {
     console.error('Update product error:', error);
-    res.status(500).json({ message: error?.message || 'Failed to update product' });
+    res.status(500).json({
+      message: error?.message || error?.error?.message || 'Failed to update product',
+    });
   }
 });
 
