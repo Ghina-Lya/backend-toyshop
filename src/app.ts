@@ -27,6 +27,10 @@ app.get('/', (_req, res) => {
   res.json({ message: 'Toy Shop Backend API is running!' });
 });
 
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
 if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server on port ${PORT}`);
