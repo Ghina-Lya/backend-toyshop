@@ -4,14 +4,20 @@ export const uploadToCloudinary = async (
   input: Buffer | string,
   folderName: string
 ): Promise<string> => {
-  if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+  if (
+    !process.env.CLOUDINARY_CLOUD_NAME ||
+    !process.env.CLOUDINARY_API_KEY ||
+    !process.env.CLOUDINARY_API_SECRET
+  ) {
     throw new Error('Cloudinary environment variables are missing');
   }
 
   let dataUri: string;
 
   if (typeof input === 'string') {
-    dataUri = input.startsWith('data:') ? input : `data:image/jpeg;base64,${input}`;
+    dataUri = input.startsWith('data:')
+      ? input
+      : `data:image/jpeg;base64,${input}`;
   } else {
     let mime = 'image/jpeg';
     if (input[0] === 0x89 && input[1] === 0x50) mime = 'image/png';

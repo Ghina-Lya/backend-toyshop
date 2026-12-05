@@ -12,10 +12,12 @@ router.post('/', authMiddleware, async (req: AuthRequest, res: Response) => {
 
     let items = req.body.items;
     if (!items && req.body.product_id) {
-      items = [{
-        product_id: req.body.product_id,
-        jumlah: req.body.quantity || req.body.jumlah || 1,
-      }];
+      items = [
+        {
+          product_id: req.body.product_id,
+          jumlah: req.body.quantity || req.body.jumlah || 1,
+        },
+      ];
     }
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'Order items cannot be empty' });
@@ -29,7 +31,9 @@ router.post('/', authMiddleware, async (req: AuthRequest, res: Response) => {
     for (const item of items) {
       const productId = item.product_id;
       const qty = Number(item.jumlah || item.quantity || 1);
-      const [prodRows]: any = await connection.query('SELECT * FROM products WHERE id = ?', [productId]);
+      const [prodRows]: any = await connection.query('SELECT * FROM products WHERE id = ?', [
+        productId,
+      ]);
       if (prodRows.length === 0) {
         await connection.rollback();
         return res.status(404).json({ message: `Product ID ${productId} not found` });
@@ -58,10 +62,10 @@ router.post('/', authMiddleware, async (req: AuthRequest, res: Response) => {
         'INSERT INTO order_items (order_id, product_id, jumlah, harga_satuan) VALUES (?, ?, ?, ?)',
         [orderId, item.product_id, item.jumlah, item.harga_satuan]
       );
-      await connection.query(
-        'UPDATE products SET stok = stok - ? WHERE id = ?',
-        [item.jumlah, item.product_id]
-      );
+      await connection.query('UPDATE products SET stok = stok - ? WHERE id = ?', [
+        item.jumlah,
+        item.product_id,
+      ]);
     }
 
     await connection.commit();

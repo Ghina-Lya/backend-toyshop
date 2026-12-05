@@ -16,7 +16,9 @@ router.get('/', async (_req: Request, res: Response) => {
 
 router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const [rows]: any = await pool.query('SELECT * FROM categories WHERE id = ?', [req.params.id]);
+    const [rows]: any = await pool.query('SELECT * FROM categories WHERE id = ?', [
+      req.params.id,
+    ]);
     if (rows.length === 0) return res.status(404).json({ message: 'Category not found' });
     res.json(rows[0]);
   } catch {
