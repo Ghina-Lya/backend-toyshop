@@ -23,6 +23,12 @@ app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/upload', uploadRoutes);
 
+app.use('/auth', authRoutes);
+app.use('/categories', categoryRoutes);
+app.use('/products', productRoutes);
+app.use('/orders', orderRoutes);
+app.use('/upload', uploadRoutes);
+
 app.get('/', (_req, res) => {
   res.json({ message: 'Toy Shop Backend API is running!' });
 });
